@@ -1,0 +1,1180 @@
+{
+  "name": "Samayu Skin Clinic WhatsApp Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {}
+      },
+      "id": "70bf68d3-3173-4802-affd-0f7eed33a5f1",
+      "name": "WhatsApp Incoming Message",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        48,
+        1152
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp OAuth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.body || $json;\nconst messages = Array.isArray(raw.messages) ? raw.messages : [];\nif (!messages.length) return [];\nconst m = messages[0] || {};\nconst from = String(m.from || '').replace(/[^0-9]/g, '');\nconst text = String((m.text && m.text.body) || (m.button && m.button.text) || (m.interactive && ((m.interactive.button_reply && m.interactive.button_reply.title) || (m.interactive.list_reply && m.interactive.list_reply.title))) || '').trim();\nif (!from || !text) return [];\nreturn [{json:{from,text,lower:text.toLowerCase(),isQuestion:text.indexOf('?') >= 0 || /^(where|what|when|how|who|which|can|is|are|do|does|clinic|doctor|location|address|timing|fees|fee|book|booking|confirm|confirmation|payment|qr|kahan|kaise|kab|kya|kon|kaun|kitna|kitne|kitni)\\\\b/i.test(text)}}];"
+      },
+      "id": "89fb77b5-5ffe-4125-a89e-1c030607600c",
+      "name": "Parse WhatsApp Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.from }}",
+              "rightValue": "{{SAMPLE_PHONE_E164_NO_PLUS}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4189ad11-ed34-4e44-b2a0-21e3d352d07f",
+      "name": "Route Admin Messages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        496,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $input.first().json;\nconst text = String(p.text || '').trim();\nconst raw = text.toUpperCase().replace(/\\s+/g, ' ');\nconst todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);\nconst addDays = n => new Date(Date.now() + 5.5 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);\nconst MONTHS = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12};\nconst mk = (y, m, d) => { const s = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); const t = new Date(s + 'T00:00:00Z'); return (!isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s) ? s : ''; };\nconst yr = Number(todayIst.slice(0, 4));\nconst parseDate = t => {\n  const l = String(t).toLowerCase().trim(); let m;\n  if (/\\b(aaj|aj|today)\\b/.test(l)) return todayIst;\n  if (/\\b(parso|parson|parsoon)\\b/.test(l)) return addDays(2);\n  if (/\\b(kal|tomorrow)\\b/.test(l)) return addDays(1);\n  m = l.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/); if (m) return mk(m[1], m[2], m[3]);\n  m = l.match(/(\\d{1,2})[\\/\\-.](\\d{1,2})(?:[\\/\\-.](\\d{2,4}))?/); if (m) { let y = m[3] ? Number(m[3]) : yr; if (y < 100) y += 2000; return mk(y, m[2], m[1]); }\n  m = l.match(/(\\d{1,2})\\s*(?:st|nd|rd|th)?\\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/); if (m) return mk(yr, MONTHS[m[2]], m[1]);\n  m = l.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s*(\\d{1,2})/); if (m) return mk(yr, MONTHS[m[1]], m[2]);\n  return '';\n};\nconst full = raw.match(/^(YES|NO)\\s+(SKIN-\\d{6}-[A-Z0-9]{1,12})$/);\nconst compact = raw.match(/^(YES|NO)-?(\\d{6})-([A-Z0-9]{1,12})$/);\nconst chg = text.match(/^(?:CHANGE|RESCHEDULE|MOVE)[\\s-]*(?:SKIN-)?(\\d{6})-([A-Za-z0-9]{1,12})\\s*(.*)$/i);\nlet command = 'INVALID', bookingId = '', newDate = '', newTime = '';\nif (full) { command = full[1]; bookingId = full[2]; }\nelse if (compact) { command = compact[1]; bookingId = 'SKIN-' + compact[2] + '-' + compact[3]; }\nelse if (chg) {\n  command = 'CHANGE'; bookingId = 'SKIN-' + chg[1] + '-' + chg[2].toUpperCase();\n  const rest = chg[3].trim();\n  let tm = rest.match(/(\\d{1,2}):(\\d{2})\\s*(am|pm)?\\s*$/i), hh = 0, mm = '00', ap = '';\n  if (tm) { hh = Number(tm[1]); mm = tm[2]; ap = (tm[3] || '').toLowerCase(); }\n  else { tm = rest.match(/(\\d{1,2})\\s*(am|pm)\\s*$/i); if (tm) { hh = Number(tm[1]); ap = tm[2].toLowerCase(); } }\n  if (tm) {\n    if (ap === 'pm' && hh < 12) hh += 12;\n    if (ap === 'am' && hh === 12) hh = 0;\n    if (hh < 24 && Number(mm) < 60) newTime = ('0' + hh).slice(-2) + ':' + mm;\n    newDate = parseDate(rest.slice(0, tm.index).trim());\n  }\n}\nreturn [{json: {from: p.from, command, bookingId, newDate, newTime, validCommand: command !== 'INVALID'}}];"
+      },
+      "id": "beb5f329-35ac-4a6a-af37-b9652bfc80f7",
+      "name": "Parse Admin YES NO Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.validCommand }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "690dbe6a-6a14-415f-8530-fe7834074769",
+      "name": "Is Exact Admin Command",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        912,
+        928
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        },
+        "options": {}
+      },
+      "id": "c4b815b5-5c13-4146-9b51-94cf63121263",
+      "name": "Read Bookings For Admin Decision",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1168,
+        768
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cmd = $('Parse Admin YES NO Command').first().json;\nconst rows = $input.all().map(i => i.json);\nconst row = rows.find(r => String(r.bookingId || '').trim().toUpperCase() === cmd.bookingId);\nconst status = String(row?.appointmentStatus || row?.status || '').toUpperCase();\nconst pending = !!row && !['CONFIRMED', 'REJECTED', 'CANCELLED'].includes(status) && !['CONFIRMED', 'REJECTED', 'CANCELLED'].includes(String(row.status || '').toUpperCase());\nconst phone = String(row?.patientPhone || '').replace(/\\D/g, '');\nconst validPhone = /^91[6-9]\\d{9}$/.test(phone);\nconst norm = t => { const m = String(t || '').match(/(\\d{1,2}):(\\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; };\nconst dateOf = r => { const m = String(r.appointmentDate || '').match(/\\d{4}-\\d{2}-\\d{2}/); return m ? m[0] : ''; };\nconst label = t => { const m = String(t || '').match(/(\\d{1,2}):(\\d{2})/); if (!m) return ''; let h = Number(m[1]); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 === 0 ? 12 : h % 12; return h + ':' + m[2] + ' ' + ap; };\nconst oldDate = row ? dateOf(row) : '';\nconst oldTimeLabel = row ? label(row.appointmentTime) : '';\nlet useDate = oldDate || String(row?.appointmentDate || '');\nlet useTime = String(row?.appointmentTime || '');\nlet changeError = '';\nif (cmd.command === 'CHANGE' && row) {\n  const ist = new Date(Date.now() + 5.5 * 3600 * 1000);\n  const today = ist.toISOString().slice(0, 10);\n  const nowMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();\n  if (!cmd.newDate || !cmd.newTime) changeError = 'Format sahi nahi hai. Aise bhejein:\\nCHANGE-' + cmd.bookingId.replace(/^SKIN-/, '') + ' kal 4:30pm';\n  else if (cmd.newDate < today) changeError = 'Ye date nikal chuki hai. Aaj ya aage ki date bhejein.';\n  else if (cmd.newDate === today && (Number(cmd.newTime.slice(0, 2)) * 60 + Number(cmd.newTime.slice(3, 5))) <= nowMin) changeError = 'Ye time nikal chuka hai. Aane wala time bhejein.';\n  else {\n    const clash = rows.find(r => String(r.bookingId || '').trim().toUpperCase() !== cmd.bookingId && !['REJECTED', 'CANCELLED'].includes(String(r.status || '').toUpperCase()) && dateOf(r) === cmd.newDate && norm(r.appointmentTime) === cmd.newTime);\n    if (clash) changeError = 'Us time par pehle se booking hai (ID: ' + clash.bookingId + '). Koi aur time bhejein.';\n  }\n  if (!changeError) { useDate = cmd.newDate; useTime = cmd.newTime; }\n}\nconst tm = String(useTime).match(/(\\d{1,2}):(\\d{2})/);\nconst dm = String(useDate).match(/\\d{4}-\\d{2}-\\d{2}/);\nlet startISO = '', endISO = '', timeLabel = '';\nif (tm && dm) {\n  const hh = ('0' + tm[1]).slice(-2);\n  const s = new Date(dm[0] + 'T' + hh + ':' + tm[2] + ':00+05:30');\n  if (!isNaN(s.getTime())) { startISO = s.toISOString(); endISO = new Date(s.getTime() + 30 * 60000).toISOString(); }\n  timeLabel = label(useTime);\n}\nconst fullName = String(row?.patientName || '').trim();\nreturn [{json: {...cmd, found: !!row, pending, validPhone, changeError, patientPhone: phone, patientName: fullName, firstName: fullName.split(/\\s+/)[0] || '', appointmentDate: dm ? dm[0] : String(useDate), appointmentTime: String(useTime), oldDate, oldTimeLabel, timeLabel, startISO, endISO, reason: String(row?.reason || ''), paymentStatus: String(row?.paymentStatus || ''), paymentVerified: String(row?.paymentVerified || '').toUpperCase() === 'TRUE'}}];"
+      },
+      "id": "b5b2261b-1d09-4a8d-a8ed-0676d76df04e",
+      "name": "Validate Admin Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.found && $json.pending && $json.validPhone && !$json.changeError }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2ef875d7-933a-4ac2-81f3-36c45d634371",
+      "name": "Decision Is Valid And Pending",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1632,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "bookingId": "={{ $('Validate Admin Decision').first().json.bookingId }}",
+            "status": "={{ $('Validate Admin Decision').first().json.command === 'NO' ? 'REJECTED' : 'CONFIRMED' }}",
+            "paymentVerified": "={{ $('Validate Admin Decision').first().json.command !== 'NO' ? true : $('Validate Admin Decision').first().json.paymentVerified }}",
+            "doctorApproved": "={{ $('Validate Admin Decision').first().json.command !== 'NO' }}",
+            "slotReserved": "={{ $('Validate Admin Decision').first().json.command !== 'NO' }}",
+            "appointmentDate": "={{ $('Validate Admin Decision').first().json.appointmentDate }}",
+            "appointmentTime": "={{ $('Validate Admin Decision').first().json.appointmentTime }}"
+          },
+          "matchingColumns": [
+            "bookingId"
+          ],
+          "schema": [
+            {
+              "id": "bookingId",
+              "displayName": "bookingId",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "appointmentDate",
+              "displayName": "appointmentDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "appointmentTime",
+              "displayName": "appointmentTime",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "paymentVerified",
+              "displayName": "paymentVerified",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "doctorApproved",
+              "displayName": "doctorApproved",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "slotReserved",
+              "displayName": "slotReserved",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "8f4fea4d-2750-4a0f-b40a-7a53fb4088c1",
+      "name": "Update Admin Decision In Bookings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1872,
+        672
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Admin Decision').first().json.command !== 'NO' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4cbde607-002f-4aa0-a647-aab8c952fd8c",
+      "name": "Admin Said YES",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2112,
+        672
+      ]
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{OWNER_EMAIL}}"
+        },
+        "start": "={{ $('Validate Admin Decision').first().json.startISO }}",
+        "end": "={{ $('Validate Admin Decision').first().json.endISO }}",
+        "additionalFields": {
+          "description": "={{ 'Booking ID: ' + $('Validate Admin Decision').first().json.bookingId + '\\nService: ' + $('Validate Admin Decision').first().json.reason }}",
+          "showMeAs": "opaque",
+          "summary": "={{ 'Skin Appointment - ' + $('Validate Admin Decision').first().json.patientName }}",
+          "visibility": "private"
+        }
+      },
+      "id": "1b35e3dd-bdb9-43fa-9405-253a77d5ce0c",
+      "name": "Create Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        2352,
+        560
+      ],
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "={{SAMPLE_PHONE_E164_NO_PLUS}}",
+        "textBody": "={{ (() => { const v = $('Validate Admin Decision').first().json; if (v.command === 'CHANGE') { return 'Namaste ' + v.firstName + ' ji, ' + v.oldDate + ' ' + v.oldTimeLabel + ' par slot available nahi tha. Clinic ne aapki appointment dusre time par confirm kar di hai.\\n\\nID: ' + v.bookingId + '\\nDate: ' + v.appointmentDate + '\\nTime: ' + v.timeLabel + '\\n\\nAgar ye time suit na kare to clinic se sampark karein. Dhanyavaad!'; } return 'Namaste ' + v.firstName + ' ji! Aapki appointment confirm ho gayi hai.\\n\\nID: ' + v.bookingId + '\\nDate: ' + v.appointmentDate + '\\nTime: ' + v.timeLabel + '\\n\\nKripya samay par clinic aayein. Dhanyavaad!'; })() }}",
+        "additionalFields": {}
+      },
+      "id": "4b0fbd09-53d0-4963-9b05-a532d4db8d21",
+      "name": "Admin Decision Reply To Patient",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2592,
+        560
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "={{ $('Read Bookings For Admin Decision').all().find(r => r.json.bookingId === $('Is Exact Admin Command').first().json.bookingId)?.json.patientPhone?.toString() }}",
+        "textBody": "Aapko WhatsApp se booking karna kaisa laga? Ek line mein bata dein, hum aur behtar karenge.\n\nClinic aakar achhe se treatment lein, aur hamari service pasand aaye to Google par rating zaroor dein:\n{{GOOGLE_REVIEW_URL}}",
+        "additionalFields": {}
+      },
+      "id": "13803eca-30b8-4ea3-9c22-c1d6925dea90",
+      "name": "Feedback Request",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2832,
+        560
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "={{ $('WhatsApp Incoming Message').first().json.messages[0].from }}",
+        "textBody": "={{ (() => { const v = $('Validate Admin Decision').first().json; return 'Namaste ' + v.firstName + ' ji, maaf kijiye, is time par appointment possible nahi ho paayi. Aap HI likhkar kisi aur date ya time ke liye dobara booking kar sakte hain.'; })() }}",
+        "additionalFields": {}
+      },
+      "id": "0162689c-5bf5-44bc-9257-02936286a12d",
+      "name": "Rejection Reply To Patient",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2352,
+        800
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ignored",
+              "name": "ignored",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "id": "reason",
+              "name": "reason",
+              "type": "string",
+              "value": "Invalid command, unknown booking, or booking is no longer pending. No booking changed."
+            },
+            {
+              "id": "adminMsg",
+              "name": "adminMsg",
+              "type": "string",
+              "value": "={{ (() => { const j = $json; if (!j.validCommand) return 'Command samajh nahi aaya. Ye use karein:\\nYES-261029-538015 (confirm)\\nNO-261029-538015 (reject)\\nCHANGE-261029-538015 kal 4:30pm (dusra time)'; if (!j.found) return 'Ye booking ID nahi mili. ID check karke dobara bhejein.'; if (!j.pending) return 'Ye booking pehle hi confirm ya reject ho chuki hai.'; if (!j.validPhone) return 'Patient ka WhatsApp number sahi nahi hai, isliye booking update nahi hui.'; return j.changeError || 'Booking update nahi ho paayi.'; })() }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "367cf9d1-9ba6-468f-ba46-9e5692665bf4",
+      "name": "Admin Command Ignored",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1168,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "{{SAMPLE_PHONE_E164_NO_PLUS}}",
+        "textBody": "={{ $json.adminMsg }}",
+        "additionalFields": {}
+      },
+      "id": "c2726d3a-b752-4a24-a628-543bad543b8a",
+      "name": "Admin Help Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1408,
+        944
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sessions"
+        },
+        "options": {}
+      },
+      "id": "c3760b87-c5e9-4056-aedb-3d7cf56a8311",
+      "name": "Read Sessions Tab",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        672,
+        1168
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Fees"
+        },
+        "options": {}
+      },
+      "id": "90356079-4624-43af-b9a1-4fff794706b4",
+      "name": "Read Fees For Chat",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        912,
+        1152
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "FAQ"
+        },
+        "options": {}
+      },
+      "id": "f321eee5-f77e-4367-acb3-67672ef0f075",
+      "name": "Read FAQ For Chat",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1088,
+        1152
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        },
+        "options": {}
+      },
+      "id": "386b6435-541f-45f1-9837-20c68cf304b5",
+      "name": "Read Bookings For Chat",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1248,
+        1152
+      ],
+      "executeOnce": true,
+      "retryOnFail": true,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Parse WhatsApp Message').first().json;\nconst sessRows = $('Read Sessions Tab').all().map(i => i.json).filter(r => String(r.phone || '') === String(p.from));\nconst sess = sessRows.length ? sessRows[sessRows.length - 1] : {};\nconst fees = $('Read Fees For Chat').all().map(i => i.json).filter(i => i.service);\nconst faqs = $('Read FAQ For Chat').all().map(i => i.json).filter(i => i.question);\nconst bookings = $('Read Bookings For Chat').all().map(i => i.json).filter(r => r.bookingId);\nconst SLOTS = ['10:00','10:30','11:00','11:30','12:00','12:30','14:00','14:30','15:00','15:30','16:00','16:30','17:00','17:30','18:00'];\nconst slotLabel = t => { let [h, m] = t.split(':').map(Number); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 === 0 ? 12 : h % 12; return h + ':' + String(m).padStart(2, '0') + ' ' + ap; };\nconst ist = new Date(Date.now() + 5.5 * 3600 * 1000);\nconst todayIst = ist.toISOString().slice(0, 10);\nconst nowMin = ist.getUTCHours() * 60 + ist.getUTCMinutes();\nconst toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };\nconst norm = t => { const m = String(t || '').match(/(\\d{1,2}):(\\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; };\nconst active = bookings.filter(r => !['REJECTED', 'CANCELLED'].includes(String(r.status || '').toUpperCase()));\nconst dateOf = r => { const m = String(r.appointmentDate || '').match(/\\d{4}-\\d{2}-\\d{2}/); return m ? m[0] : ''; };\nconst takenOn = d => active.filter(r => dateOf(r) === d).map(r => norm(r.appointmentTime));\nconst mineOn = d => active.find(r => dateOf(r) === d && String(r.patientPhone || '').replace(/\\D/g, '') === String(p.from));\nconst slotsFor = d => { const taken = takenOn(d); return SLOTS.filter(t => !taken.includes(t) && (d !== todayIst || toMin(t) > nowMin + 30)); };\nconst firstOf = n => String(n || '').trim().split(/\\s+/)[0] || '';\nconst titleCase = s => s.toLowerCase().replace(/(^|\\s)\\S/g, c => c.toUpperCase());\nconst addDays = n => new Date(Date.now() + 5.5 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);\nconst MONTHS = {jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12};\nconst mk = (y, m, d) => { const s = y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); const t = new Date(s + 'T00:00:00Z'); return (!isNaN(t.getTime()) && t.toISOString().slice(0, 10) === s) ? s : ''; };\nconst yr = Number(todayIst.slice(0, 4));\nconst parseDate = t => {\n  const l = String(t).toLowerCase().trim(); let m;\n  if (/\\b(aaj|aj|today)\\b/.test(l)) return todayIst;\n  if (/\\b(parso|parson|parsoon)\\b/.test(l)) return addDays(2);\n  if (/\\b(kal|tomorrow)\\b/.test(l)) return addDays(1);\n  m = l.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/); if (m) return mk(m[1], m[2], m[3]);\n  m = l.match(/(\\d{1,2})[\\/\\-.](\\d{1,2})(?:[\\/\\-.](\\d{2,4}))?/); if (m) { let y = m[3] ? Number(m[3]) : yr; if (y < 100) y += 2000; return mk(y, m[2], m[1]); }\n  m = l.match(/(\\d{1,2})\\s*(?:st|nd|rd|th)?\\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/); if (m) return mk(yr, MONTHS[m[2]], m[1]);\n  m = l.match(/(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\s*(\\d{1,2})/); if (m) return mk(yr, MONTHS[m[1]], m[2]);\n  return '';\n};\nconst MENU = ['Skin consultation (Dermatologist)','Acne / pimples treatment','Pigmentation / dark spots treatment','Hair fall treatment','Acne scar / laser consultation','Laser hair removal (per session)','Chemical peel (per session)','HydraFacial','Follow-up visit','Other skin concern'];\nconst text = p.text, lower = p.lower, nowIso = new Date().toISOString();\nconst isGreet = /^(h+i+|hello|hey|namaste|start|menu)\\b/.test(lower) && (!sess.step || ['NEW','DONE','CANCELLED'].includes(String(sess.step).toUpperCase()));\nconst feeFor = svc => fees.find(f => String(f.service) === svc && String(f.active).toUpperCase() === 'TRUE');\nconst feeNum = r => Number(String(r.consultationFeeINR || '').replace(/[^0-9.]/g, '')) || 0;\nlet step = sess.step || 'NEW', name = sess.name || '', reason = sess.reason || '', date = sess.date || '', time = sess.time || '', bookingId = sess.bookingId || '', reply = '', bookingCreated = false, advance = 0;\nconst looksLikeQuestion = p.isQuestion || /^(where|what|when|how|who|which|can|is|are|do|does|clinic|doctor|location|address|timing|fees|fee|kahan|kaise|kab|kya|kitna|kitne|kitni)\\b/.test(lower);\nif (looksLikeQuestion && step !== 'ASK_NAME' && step !== 'ASK_DATE' && step !== 'ASK_TIME') {\n  const qt = lower.split(/[^a-z0-9]+/).filter(t => t.length > 2); let best = null, score = 0;\n  for (const f of faqs) { const ft = String(f.question).toLowerCase().split(/[^a-z0-9]+/).filter(t => t.length > 2); const s = ft.filter(t => qt.includes(t)).length; if (s > score) { score = s; best = f; } }\n  reply = (best && score >= 2) ? String(best.answerHinglish) : 'Is sawal ka jawab clinic se confirm karke batate hain. Thoda intezaar karein.';\n} else if (!sess.step || isGreet) {\n  step = 'ASK_NAME'; name = ''; reason = ''; date = ''; time = ''; bookingId = '';\n  reply = 'Namaste! Samayu Skin Clinic mein aapka swagat hai. Aapka poora naam batayein?';\n} else if (step === 'ASK_NAME') {\n  const clean = text.replace(/[^A-Za-z\\u0900-\\u097F\\s.]/g, '').trim().replace(/\\s+/g, ' ');\n  if (/^(h+i+|hello|hey|namaste|start|menu)$/i.test(clean) || clean.length < 2) { reply = 'Kripya apna poora naam batayein.'; }\n  else { name = titleCase(clean); step = 'ASK_REASON';\n    reply = 'Dhanyavaad ' + firstOf(name) + ' ji! Kis service ke liye aana hai? Number bhejein:\\n' + MENU.map((svc, i) => (i + 1) + '. ' + svc + ' - Rs ' + (feeFor(svc) ? feeNum(feeFor(svc)) : '') + (feeFor(svc) && Number(feeFor(svc).advancePercent) < 100 ? ' se shuru' : '')).join('\\n'); }\n} else if (step === 'ASK_REASON') {\n  const n = parseInt(text, 10); let svc = (n >= 1 && n <= MENU.length) ? MENU[n - 1] : '';\n  if (!svc && lower.length > 3) { const hit = fees.find(f => String(f.service).toLowerCase().includes(lower)); svc = hit ? String(hit.service) : ''; }\n  const row = svc ? feeFor(svc) : null;\n  if (!row) reply = 'Kripya 1 se ' + MENU.length + ' ke beech ka number bhejein.';\n  else { reason = svc; advance = feeNum(row); step = 'CONFIRM_BOOK'; reply = 'Service: ' + reason + '\\nFees: Rs ' + advance + (Number(row.advancePercent) < 100 ? ' se shuru (final fee doctor ki skin check ke baad)' : '') + '\\n\\nBooking ke liye YES likhein, cancel ke liye NO.'; }\n} else if (step === 'CONFIRM_BOOK') {\n  if (/^(yes|y|haan|ha|ok)/.test(lower)) { step = 'ASK_DATE'; reply = 'Kis din aana hai? Kal, parso, 28/10 ya 5 nov jaise bata dein.'; }\n  else if (/^(no|n|nahi)/.test(lower)) { step = 'DONE'; reply = 'Theek hai. Nayi booking ke liye HI likhein.'; }\n  else reply = 'YES ya NO likhein.';\n} else if (step === 'ASK_DATE') {\n  const d = parseDate(text);\n  if (!d) reply = 'Date samajh nahi aayi. Kal, parso, 28/10 ya 5 nov jaise bhejein.';\n  else if (d < todayIst) reply = 'Ye date nikal chuki hai. Aaj ya aage ki date bhejein.';\n  else {\n    const mine = mineOn(d); const avail = slotsFor(d);\n    if (mine) reply = 'Is date par aapki booking pehle se hai (ID: ' + mine.bookingId + '). Koi aur date bhejein.';\n    else if (!avail.length) reply = 'Is date par koi slot khali nahi hai. Koi aur date bhejein.';\n    else { date = d; step = 'ASK_TIME'; reply = d + ' ke liye time chunein (number bhejein):\\n' + avail.map((t, i) => (i + 1) + '. ' + slotLabel(t)).join('\\n'); }\n  }\n} else if (step === 'ASK_TIME') {\n  const avail = slotsFor(date);\n  const n = parseInt(text, 10); let slot = '';\n  if (/^\\d{1,2}$/.test(text.trim()) && n >= 1 && n <= avail.length) slot = avail[n - 1];\n  const row = feeFor(reason);\n  if (!avail.length) { step = 'ASK_DATE'; reply = 'Is date ke saare slot bhar gaye. Koi aur date bhejein.'; }\n  else if (!slot) reply = 'Kripya list se time ka number bhejein (1 se ' + avail.length + ').';\n  else if (!row) reply = 'Is service ki jaankari abhi nahi hai. Clinic se sampark karein.';\n  else {\n    time = slot; advance = feeNum(row);\n    bookingId = 'SKIN-' + date.slice(2, 4) + date.slice(5, 7) + date.slice(8, 10) + '-' + String(Date.now()).slice(-6);\n    step = 'DONE'; bookingCreated = true;\n    reply = 'Namaste ' + firstOf(name) + ' ji, aapki booking request mil gayi hai.\\n\\nID: ' + bookingId + '\\nService: ' + reason + '\\nDate: ' + date + '\\nTime: ' + slotLabel(time) + '\\n\\nClinic confirm karke aapko message karega.';\n  }\n} else reply = 'Nayi booking ke liye HI likhein.';\nreturn [{json: {phone: p.from, reply, step, name, reason, date, time, bookingId, updatedAt: nowIso, bookingCreated, createdAt: nowIso, submissionId: 'WA-' + p.from + '-' + bookingId, patientName: name, patientPhone: p.from, appointmentDate: date, appointmentTime: time, patientType: '', status: advance > 0 ? 'PAYMENT_PENDING' : 'PENDING_CLINIC_REVIEW', paymentStatus: advance > 0 ? 'PAYMENT_PENDING' : 'NOT_REQUIRED', appointmentStatus: 'PENDING_CLINIC_REVIEW', consultationFee: advance, advanceAmount: advance, paymentVerified: 'FALSE', doctorApproved: 'FALSE', slotReserved: 'FALSE'}}];"
+      },
+      "id": "7852e6c3-fd8f-482c-bff6-41653dd4a61f",
+      "name": "Conversation Flow",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.bookingCreated }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e6b6eeee-bf3a-4553-921b-d15ff66988c9",
+      "name": "Booking Created In Chat",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1600,
+        1184
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Bookings"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "schema": []
+        },
+        "options": {
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "c353af5c-62c5-4118-b910-aeb1e3811b58",
+      "name": "Save Chat Booking",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1888,
+        976
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "{{SAMPLE_PHONE_E164_NO_PLUS}}",
+        "textBody": "={{ (() => { const b = $('Conversation Flow').first().json; const id = String(b.bookingId || '').replace(/^SKIN-/i, ''); return 'Nayi skin clinic booking request\\n\\nID: ' + b.bookingId + '\\nPatient: ' + b.patientName + '\\nWhatsApp: +' + b.patientPhone + '\\nService: ' + b.reason + '\\nDate/time: ' + b.appointmentDate + ' ' + b.appointmentTime + '\\n\\nReply karein:\\nYES-' + id + ' (confirm)\\nNO-' + id + ' (reject)\\nCHANGE-' + id + ' kal 4:30pm (dusra time)'; })() }}",
+        "additionalFields": {}
+      },
+      "id": "e6655c41-e22a-4ecb-86d9-ec24262a6d45",
+      "name": "Notify Admin — Chat Booking",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2096,
+        960
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "{{GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Sessions"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.phone || $json.patientPhone || $json.recipient || '' }}",
+            "step": "={{ $json.step || 'BOOKING_REQUEST_RECEIVED' }}",
+            "name": "={{ $json.name || $json.patientName || '' }}",
+            "reason": "={{ $json.reason || '' }}",
+            "date": "={{ $json.date || $json.appointmentDate || '' }}",
+            "time": "={{ $json.time || $json.appointmentTime || '' }}",
+            "bookingId": "={{ $json.bookingId || '' }}",
+            "updatedAt": "={{ new Date().toISOString() }}"
+          },
+          "matchingColumns": [
+            "phone"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "step",
+              "displayName": "step",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "time",
+              "displayName": "time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "bookingId",
+              "displayName": "bookingId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "updatedAt",
+              "displayName": "updatedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "ef02bf4c-149a-4892-9369-85c3ad26bc2d",
+      "name": "Save Chat Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1888,
+        1184
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "{{WHATSAPP_PHONE_NUMBER_ID}}",
+        "recipientPhoneNumber": "={{ $('WhatsApp Incoming Message').first().json.messages[0].from }}",
+        "textBody": "={{ $('Conversation Flow').first().json.reply }}",
+        "additionalFields": {}
+      },
+      "id": "89700c23-3ed3-4715-9d5f-ccd5a667fe8d",
+      "name": "Send WhatsApp Chat Reply",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2208,
+        1232
+      ],
+      "webhookId": "{{WEBHOOK_ID}}",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "{{CREDENTIAL_ID}}",
+          "name": "WhatsApp account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "WhatsApp Incoming Message": {
+      "main": [
+        [
+          {
+            "node": "Parse WhatsApp Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse WhatsApp Message": {
+      "main": [
+        [
+          {
+            "node": "Route Admin Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Admin Messages": {
+      "main": [
+        [
+          {
+            "node": "Parse Admin YES NO Command",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Sessions Tab",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Admin YES NO Command": {
+      "main": [
+        [
+          {
+            "node": "Is Exact Admin Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Exact Admin Command": {
+      "main": [
+        [
+          {
+            "node": "Read Bookings For Admin Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Admin Command Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Bookings For Admin Decision": {
+      "main": [
+        [
+          {
+            "node": "Validate Admin Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Admin Decision": {
+      "main": [
+        [
+          {
+            "node": "Decision Is Valid And Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision Is Valid And Pending": {
+      "main": [
+        [
+          {
+            "node": "Update Admin Decision In Bookings",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Admin Command Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Admin Decision In Bookings": {
+      "main": [
+        [
+          {
+            "node": "Admin Said YES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Admin Said YES": {
+      "main": [
+        [
+          {
+            "node": "Create Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejection Reply To Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Admin Decision Reply To Patient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Admin Decision Reply To Patient": {
+      "main": [
+        [
+          {
+            "node": "Feedback Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Admin Command Ignored": {
+      "main": [
+        [
+          {
+            "node": "Admin Help Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Sessions Tab": {
+      "main": [
+        [
+          {
+            "node": "Read Fees For Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Fees For Chat": {
+      "main": [
+        [
+          {
+            "node": "Read FAQ For Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read FAQ For Chat": {
+      "main": [
+        [
+          {
+            "node": "Read Bookings For Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Bookings For Chat": {
+      "main": [
+        [
+          {
+            "node": "Conversation Flow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Flow": {
+      "main": [
+        [
+          {
+            "node": "Booking Created In Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Created In Chat": {
+      "main": [
+        [
+          {
+            "node": "Save Chat Booking",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Chat Session",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Chat Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Chat Booking": {
+      "main": [
+        [
+          {
+            "node": "Notify Admin — Chat Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Chat Session": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Chat Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "GnjDzuoEUwuffxdT",
+    "callerPolicy": "workflowsFromSameOwner",
+    "executionTimeout": -1,
+    "redactCallerExecutions": true
+  },
+  "versionId": "{{VERSION_ID}}",
+  "meta": {
+    "instanceId": "{{INSTANCE_ID}}"
+  },
+  "nodeGroups": [],
+  "id": "{{WORKFLOW_ID}}",
+  "tags": []
+}
