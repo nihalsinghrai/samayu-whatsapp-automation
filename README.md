@@ -1,5 +1,7 @@
 # Samayu WhatsApp Automation (Dental and Skin Clinic)
 
+Built by **Nihal Singh Rai**, Automation Developer · [Portfolio](https://nihalsinghrai.github.io) · [GitHub](https://github.com/nihalsinghrai) · [LinkedIn](https://www.linkedin.com/in/nihalsinghrai/)
+
 Two n8n workflows that handle WhatsApp conversations for clinics: greeting patients, answering FAQs, taking booking requests, sending them to the clinic admin for YES/NO approval, and creating calendar events once a booking is confirmed. Google Sheets is the database.
 
 | File | Purpose |
